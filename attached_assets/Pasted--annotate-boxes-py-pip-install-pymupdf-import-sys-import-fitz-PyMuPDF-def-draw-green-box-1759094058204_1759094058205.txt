@@ -1,0 +1,50 @@
+# annotate_boxes.py
+# pip install pymupdf
+import sys
+import fitz  # PyMuPDF
+
+def draw_green_boxes(input_pdf, output_pdf, targets=("YES",), case_insensitive=True, border_width=1.5):
+    doc = fitz.open(input_pdf)
+    normalized_targets = {t.casefold() if case_insensitive else t for t in targets}
+
+    for page in doc:
+        # words: [x0, y0, x1, y1, "text", block_no, line_no, word_no]
+        words = page.get_text("words") or []
+        for x0, y0, x1, y1, text, *_ in words:
+            key = text.casefold() if case_insensitive else text
+            if key in normalized_targets:
+                rect = fitz.Rect(x0, y0, x1, y1)
+                # Draw vector rectangle on page content (visible everywhere)
+                page.draw_rect(rect, color=(0, 0.8, 0), width=border_width, overlay=True)
+                # Or, as an annotation (uncomment if you prefer annotations):
+                # annot = page.add_rect_annot(rect)
+                # annot.set_colors(stroke=(0, 0.8, 0))
+                # annot.set_border(width=border_width)
+                # annot.update()
+
+    doc.save(output_pdf, deflate=True)
+
+if __name__ == "__main__":
+    if len(sys.argv) < 3:
+        print("Usage: python annotate_boxes.py input.pdf output.pdf [TARGET1 TARGET2 ...]")
+        sys.exit(1)
+    input_pdf, output_pdf, *targets = sys.argv[1:]
+    targets = targets or ["YES"]
+    draw_green_boxes(input_pdf, output_pdf, targets=tuple(targets))
+How to run:
+
+pip install pymupdf
+python annotate_boxes.py input.pdf output.pdf YES
+If your current code uses pdfplumber/pdfminer (top-left origin)
+Convert those boxes to PyMuPDF coordinates before drawing. Y must be flipped:
+
+# (x0, y0, x1, y1) from pdfplumber => fitz.Rect for the same page
+def plumber_to_fitz_rect(page, x0, y0, x1, y1):
+    page_height = page.rect.height
+    return fitz.Rect(x0, page_height - y1, x1, page_height - y0)
+Common reasons boxes look wrong (and fixes)
+Coordinate system mismatch: pdfplumber uses top-left origin; PyMuPDF uses bottom-left. Flip Y as above.
+Page rotation/crop: Using page.get_text("words") and page.draw_rect keeps both in the same space, so no manual transform needed.
+Mixed units/scales: Do not mix pixel coordinates (e.g., from page images) with PDF points; draw directly on the PDF.
+Invisible annotation borders: If using annotations, call set_border(width=...) and update().
+If you want me to integrate this into your existing script, tell me the file path and I’ll wire it in.
